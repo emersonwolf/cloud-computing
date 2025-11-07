@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Orders by Date</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --orange: #ff7a00;
+      --orange-200: #ffd1a6;
+      --orange-100: #ffe6cc;
+      --ink: #1d1d1f;
+      --muted: rgba(0,0,0,.65);
+      --card: #fff6e9;
+    }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--orange);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      display: flex; align-items: flex-start; justify-content: center;
+      padding: 32px 16px;
+    }
+    .wrap {
+      width: 100%; max-width: 960px;
+      background: var(--orange-100);
+      border: 2px solid var(--orange-200);
+      border-radius: 16px; padding: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.15);
+    }
+    .title-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .back { text-decoration: none; font-weight: 700; }
+    .list { display: grid; gap: 8px; margin-top: 12px; }
+    .item {
+      background: var(--card);
+      border: 1px solid var(--orange-200);
+      border-radius: 12px; padding: 10px 12px;
+      cursor: pointer;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .item:hover { filter: brightness(0.98); }
+    .muted { color: var(--muted); }
+
+    /* Modal */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(255,122,0,.35);
+      display: none; align-items: center; justify-content: center; padding: 24px; z-index: 1000; }
+    .modal-overlay.open { display: flex; }
+    .modal { width: 100%; max-width: 820px; background: var(--card);
+      border-radius: 16px; border: 1px solid var(--orange-200);
+      box-shadow: 0 20px 60px rgba(0,0,0,.25); overflow: hidden; }
+    .modal-header { display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 16px; background: var(--orange-200); }
+    .modal-title { font-size: 1.1rem; font-weight: 700; }
+    .modal-close { appearance: none; background: transparent; border: none; font-size: 1.2rem; cursor: pointer; }
+    .modal-body { padding: 16px; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+    th, td { padding: .5rem; border-bottom: 1px solid rgba(0,0,0,.08); text-align: left; }
+    tfoot td { font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="title-row">
+      <a class="back" href="/">← Back</a>
+      <h1 id="title" style="margin:0">Orders</h1>
+    </div>
+    <div id="summary" class="muted"></div>
+    <div id="list" class="list"></div>
+  </div>
+
+  <!-- Modal -->
+  <div id="modalOverlay" class="modal-overlay" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <div class="modal-title" id="modalTitle">Order</div>
+        <button class="modal-close" id="modalClose" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    const qs = new URLSearchParams(location.search);
+    const start = qs.get('start_date');
+    const end = qs.get('end_date');
+    console.log('params', { start, end }); // 👈 add this line
+
+    const titleEl = document.getElementById('title');
+    const summaryEl = document.getElementById('summary');
+    const listEl = document.getElementById('list');
+
+    titleEl.textContent = `Orders from ${start} to ${end}`;
+
+    // modal helpers
+    const overlay = document.getElementById('modalOverlay');
+    const modalBody = document.getElementById('modalBody');
+    const modalTitle = document.getElementById('modalTitle');
+    const btnClose  = document.getElementById('modalClose');
+
+    const el = (tag, attrs={}, children=[]) => {
+      const node = document.createElement(tag);
+      for (const [k,v] of Object.entries(attrs)) {
+        if (k === 'class') node.className = v;
+        else if (k === 'colspan') node.colSpan = v;
+        else node.setAttribute(k, v);
+      }
+      for (const c of children) node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      return node;
+    };
+
+    function openModal() {
+      overlay.classList.add('open');
+      overlay.setAttribute('aria-hidden', 'false');
+      document.addEventListener('keydown', escToClose);
+    }
+    function closeModal() {
+      overlay.classList.remove('open');
+      overlay.setAttribute('aria-hidden', 'true');
+      document.removeEventListener('keydown', escToClose);
+    }
+    function escToClose(e) { if (e.key === 'Escape') closeModal(); }
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+    btnClose.addEventListener('click', closeModal);
+
+    function renderOrder(data) {
+      modalTitle.textContent = `Order #${data.orderNumber}`;
+
+      const header = el('div', {}, [
+        el('div', { class: 'muted' }, [`Status: ${data.status}`]),
+        el('div', { class: 'muted' }, [`Date: ${data.date}`]),
+        el('h3', {}, ['Customer']),
+        el('div', {}, [`Name: ${data.customer.name}`]),
+        el('div', {}, [`Phone: ${data.customer.phone}`]),
+        el('div', {}, [`Location: ${data.customer.location}`]),
+        el('h3', {}, ['Items'])
+      ]);
+
+      const table = el('table');
+      const thead = el('thead', {}, [
+        el('tr', {}, ['Product','Qty','Price','Total'].map(h => el('th', {}, [h])))
+      ]);
+      const tbody = el('tbody', {}, data.items.map(it =>
+        el('tr', {}, [
+          el('td', {}, [it.product]),
+          el('td', {}, [String(it.qty)]),
+          el('td', {}, [it.price]),
+          el('td', {}, [it.lineTotal]),
+        ])
+      ));
+      const tfoot = el('tfoot', {}, [
+        el('tr', {}, [el('td', { colspan: 3 }, ['Subtotal']), el('td', {}, [data.summary.subtotal])]),
+        el('tr', {}, [el('td', { colspan: 3 }, [`Tax (${data.summary.taxRatePercent}%)`]), el('td', {}, [data.summary.tax])]),
+        el('tr', {}, [el('td', { colspan: 3 }, ['Total']), el('td', {}, [data.summary.total])]),
+      ]);
+
+      table.appendChild(thead); table.appendChild(tbody); table.appendChild(tfoot);
+      modalBody.innerHTML = '';
+      modalBody.appendChild(header);
+      modalBody.appendChild(table);
+      openModal();
+    }
+
+    async function openOrder(orderNumber) {
+      try {
+        const res = await fetch(`/api/orders/${orderNumber}?taxRate=8.25`);
+        if (!res.ok) throw new Error('order fetch failed');
+        const data = await res.json();
+        renderOrder(data);
+      } catch {
+        modalTitle.textContent = 'Error';
+        modalBody.textContent = 'Could not load order.';
+        openModal();
+      }
+    }
+
+    async function loadList() {
+      try {
+        const res = await fetch(`/api/orders?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`);
+        if (!res.ok) throw new Error('range fetch failed');
+        const data = await res.json();
+
+        summaryEl.textContent = `${data.count} orders in range`;
+        listEl.innerHTML = '';
+
+        if (data.orders.length === 0) {
+          listEl.appendChild(el('div', { class: 'muted' }, ['No orders found.']));
+          return;
+        }
+
+        data.orders.forEach(({ orderNumber, orderDate }) => {
+          const item = el('div', { class: 'item', role: 'button', tabindex: 0 }, [
+            el('div', {}, [`Order #${orderNumber}`]),
+            el('div', { class: 'muted' }, [String(orderDate)])
+          ]);
+          item.addEventListener('click', () => openOrder(orderNumber));
+          item.addEventListener('keydown', (e) => { if (e.key === 'Enter') openOrder(orderNumber); });
+          listEl.appendChild(item);
+        });
+      } catch (e) {
+        summaryEl.textContent = 'Error loading list.';
+      }
+    }
+
+    loadList();
+  </script>
+</body>
+</html>
